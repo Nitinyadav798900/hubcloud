@@ -10,6 +10,7 @@ const DRIVE_HOSTS = [
   'hubcloud.pw',
   'hubcloud.fans',
   'hubcloud.club',
+  'hubcloud.foo',
 ];
 
 async function bypass(inputUrl) {
