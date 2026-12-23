@@ -33,7 +33,7 @@ app.get('/hubcloud', async (req, res) => {
     return res.status(400).json({
       success: false,
       error  : 'Missing ?url= parameter',
-      example: '/hubcloud?url=https://hubcloud.pw/drive/hjbxwnwshhhqyu8',
+      example: '/hubcloud?url=https://hubcloud.mov/box/2gqq6uz9dsewk4r',
     });
   }
 
