@@ -20,28 +20,44 @@ const DRIVE_HOSTS = [
 ];
 
 /**
- * /drive/{id} flow: drive page → gamerxyt token → final servers
+ * /drive/{id} and /video/{id} flow:
+ * page → gamerxyt token → final servers
+ * pathSeg: 'drive' | 'video'
  */
-async function bypassDrive(id) {
+async function bypassDrive(id, pathSeg = 'drive', preferredHost = null) {
+  const hosts = preferredHost
+    ? [preferredHost, ...DRIVE_HOSTS.filter(h => h !== preferredHost)]
+    : DRIVE_HOSTS;
+
+  // try requested path first, then the other gamerxyt path as fallback
+  const pathOrder = pathSeg === 'video'
+    ? ['video', 'drive']
+    : ['drive', 'video'];
+
   let stage1Html = null;
   let stage1Url  = null;
+  let usedPath   = pathSeg;
 
-  for (const host of DRIVE_HOSTS) {
-    const url = `https://${host}/drive/${id}`;
-    try {
-      const res = await get(url, { referer: 'https://www.google.com/' });
-      if (res.status === 200 && res.body.length > 500) {
-        stage1Html = res.body;
-        stage1Url  = res.finalUrl;
-        console.log(`[bypass] Stage1 OK from ${host}`);
-        break;
+  outer:
+  for (const path of pathOrder) {
+    for (const host of hosts) {
+      const url = `https://${host}/${path}/${id}`;
+      try {
+        const res = await get(url, { referer: 'https://www.google.com/' });
+        if (res.status === 200 && res.body.length > 500 && /gamerxyt\.com/i.test(res.body)) {
+          stage1Html = res.body;
+          stage1Url  = res.finalUrl;
+          usedPath   = path;
+          console.log(`[bypass] Stage1 OK from ${host}/${path}`);
+          break outer;
+        }
+      } catch (e) {
+        console.warn(`[bypass] Host ${host}/${path} failed: ${e.message}`);
       }
-    } catch (e) {
-      console.warn(`[bypass] Host ${host} failed: ${e.message}`);
     }
   }
 
-  if (!stage1Html) throw new Error(`File not found (id: ${id})`);
+  if (!stage1Html) throw new Error(`File not found (id: ${id}, path: ${pathSeg})`);
 
   const { tokenUrl, meta } = parseStage1(stage1Html);
   console.log(`[bypass] Token URL: ${tokenUrl}`);
@@ -76,7 +92,7 @@ async function bypassDrive(id) {
   return {
     success     : true,
     file_id     : id,
-    kind        : 'drive',
+    kind        : usedPath,
     metadata    : meta,
     servers,
     token_url   : tokenUrl,
