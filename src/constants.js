@@ -5,6 +5,7 @@ const HUBCLOUD_HOSTS = [
   'hubcloud.in',
   'hubcloud.fans',
   'hubcloud.club',
+  'hubcloud.foo',
 ];
 
 const BROWSER_HEADERS = {
@@ -28,10 +29,19 @@ const BROWSER_HEADERS = {
 const SERVER_LABELS = {
   s3: 'FSLv2 Server',
   fsl: 'FSL Server',
+  fslv2: 'FSLv2 Server',
   gpdl: '10Gbps Server',
+  '10gbps': '10Gbps Server',
   pixeldrain: 'PixelDrain Server',
   fuckingfast: 'Buzz Server',
+  buzz: 'Buzz Server',
   telegram: 'Telegram',
+  gofile: 'Gofile Server',
+  mgt: 'MGT Server',
+  transfer: 'MGT Server',
+  r2: 'Direct Server',
+  stream: 'Watch Online',
+  other: 'Server',
 };
 
 module.exports = { HUBCLOUD_HOSTS, BROWSER_HEADERS, SERVER_LABELS };
