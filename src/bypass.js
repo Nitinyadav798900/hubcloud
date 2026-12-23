@@ -1,7 +1,13 @@
 'use strict';
 
 const { get, jar, sleep } = require('./http');
-const { extractFileId, parseStage1, parseStage2 } = require('./parser');
+const {
+  extractFileId,
+  parseStage1,
+  parseStage1Box,
+  parseStage2,
+  parseBoxMeta,
+} = require('./parser');
 
 const DRIVE_HOSTS = [
   'hubcloud.mov',
@@ -13,10 +19,10 @@ const DRIVE_HOSTS = [
   'hubcloud.foo',
 ];
 
-async function bypass(inputUrl) {
-  const { id } = extractFileId(inputUrl);
-
-  // ── Stage 1: Fetch drive page ──────────────────────────────────────────
+/**
+ * /drive/{id} flow: drive page → gamerxyt token → final servers
+ */
+async function bypassDrive(id) {
   let stage1Html = null;
   let stage1Url  = null;
 
@@ -37,44 +43,32 @@ async function bypass(inputUrl) {
 
   if (!stage1Html) throw new Error(`File not found (id: ${id})`);
 
-  // ── Stage 2: Extract token URL ─────────────────────────────────────────
   const { tokenUrl, meta } = parseStage1(stage1Html);
   console.log(`[bypass] Token URL: ${tokenUrl}`);
 
-  // ── CRITICAL: seed cookies exactly like browser does ──────────────────
   jar.set('xla', 's4t');
   jar.set('xyt', '1');
 
-  // ── CRITICAL: wait 2.5s — gamerxyt has a 2s timer before allowing ──────
-  // Without this delay, gamerxyt treats request as bot and bounces to ad
+  // gamerxyt has a ~2s timer; without this it bounces to ads
   await sleep(2500);
 
-  // ── Stage 3: Hit gamerxyt ─────────────────────────────────────────────
   let finalHtml, finalUrl;
   try {
-    const res = await get(tokenUrl, {
-      referer: stage1Url,  // must be hubcloud page
-    });
+    const res = await get(tokenUrl, { referer: stage1Url });
     finalHtml = res.body;
     finalUrl  = res.finalUrl;
     console.log(`[bypass] Final URL: ${finalUrl}`);
   } catch (e) {
-    // gamerxyt bounced to ad — token expired or bot detected
     throw new Error(
-      `gamerxyt rejected the request: ${e.message}. ` +
-      `Use a fresh URL from HDHub4u.ms`
+      `gamerxyt rejected the request: ${e.message}. Use a fresh URL from HDHub4u.ms`
     );
   }
 
-  // ── Stage 4: Parse download links ─────────────────────────────────────
   const servers = parseStage2(finalHtml);
-
   if (servers.length === 0) {
     console.error('[bypass] Final URL:', finalUrl);
     console.error('[bypass] HTML snippet:', finalHtml.slice(0, 3000));
-    throw new Error(
-      'No download links found. Token expired — get a fresh URL from HDHub4u.ms'
-    );
+    throw new Error('No download links found. Token expired — get a fresh URL from HDHub4u.ms');
   }
 
   console.log(`[bypass] Found ${servers.length} servers`);
@@ -82,6 +76,7 @@ async function bypass(inputUrl) {
   return {
     success     : true,
     file_id     : id,
+    kind        : 'drive',
     metadata    : meta,
     servers,
     token_url   : tokenUrl,
@@ -90,4 +85,86 @@ async function bypass(inputUrl) {
   };
 }
 
-module.exports = { bypass };
+/**
+ * /box/{id} flow: box page → same-host ?t= token → final servers
+ * No gamerxyt. Token link is id="download" on the first page.
+ */
+async function bypassBox(id, preferredHost) {
+  const hosts = preferredHost
+    ? [preferredHost, ...DRIVE_HOSTS.filter(h => h !== preferredHost)]
+    : DRIVE_HOSTS;
+
+  let stage1Html = null;
+  let stage1Url  = null;
+
+  for (const host of hosts) {
+    const url = `https://${host}/box/${id}`;
+    try {
+      const res = await get(url, { referer: 'https://www.google.com/' });
+      if (res.status === 200 && res.body.length > 500) {
+        // must look like a real box page (has download or ?t=)
+        if (/id=["']download["']|\/box\/[a-zA-Z0-9_-]+\?t=/i.test(res.body) || res.body.includes('Generate Direct')) {
+          stage1Html = res.body;
+          stage1Url  = res.finalUrl;
+          console.log(`[bypass] Box Stage1 OK from ${host}`);
+          break;
+        }
+      }
+    } catch (e) {
+      console.warn(`[bypass] Box host ${host} failed: ${e.message}`);
+    }
+  }
+
+  if (!stage1Html) throw new Error(`Box file not found (id: ${id})`);
+
+  const { tokenUrl, meta } = parseStage1Box(stage1Html, stage1Url);
+  console.log(`[bypass] Box token URL: ${tokenUrl}`);
+
+  jar.set('xla', 's4t');
+  jar.set('xyt', '1');
+
+  // page JS hides loading for 2s before showing the button — mirror that
+  await sleep(2200);
+
+  let finalHtml, finalUrl;
+  try {
+    const res = await get(tokenUrl, { referer: stage1Url });
+    finalHtml = res.body;
+    finalUrl  = res.finalUrl;
+    console.log(`[bypass] Box final URL: ${finalUrl}`);
+  } catch (e) {
+    throw new Error(`Box token page failed: ${e.message}. Refresh the box URL and retry.`);
+  }
+
+  const servers = parseStage2(finalHtml);
+  if (servers.length === 0) {
+    console.error('[bypass] Box final URL:', finalUrl);
+    console.error('[bypass] HTML snippet:', finalHtml.slice(0, 3000));
+    throw new Error('No download links on box final page. Token may have expired — refresh /box/ URL.');
+  }
+
+  const fullMeta = parseBoxMeta(finalHtml, meta);
+  console.log(`[bypass] Box found ${servers.length} servers`);
+
+  return {
+    success     : true,
+    file_id     : id,
+    kind        : 'box',
+    metadata    : fullMeta,
+    servers,
+    token_url   : tokenUrl,
+    final_page  : finalUrl,
+    extracted_at: new Date().toISOString(),
+  };
+}
+
+async function bypass(inputUrl) {
+  const { id, host, kind } = extractFileId(inputUrl);
+
+  if (kind === 'box') {
+    return bypassBox(id, host);
+  }
+  return bypassDrive(id);
+}
+
+module.exports = { bypass, bypassDrive, bypassBox };
