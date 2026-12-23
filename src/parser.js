@@ -2,14 +2,19 @@
 
 /**
  * Extract file ID + path kind from any HubCloud URL variant.
- * Supports: /drive/{id}, /d/{id}, /box/{id}
+ * Supports: /drive/{id}, /d/{id}, /box/{id}, /video/{id}
  */
 function extractFileId(inputUrl) {
   try {
     const u = new URL(inputUrl);
-    const match = u.pathname.match(/\/(?:drive|d|box)\/([a-zA-Z0-9_-]+)/i);
-    if (!match) throw new Error('Could not extract file ID (expected /drive/, /d/, or /box/)');
-    const kind = u.pathname.toLowerCase().includes('/box/') ? 'box' : 'drive';
+    const match = u.pathname.match(/\/(?:drive|d|box|video)\/([a-zA-Z0-9_-]+)/i);
+    if (!match) {
+      throw new Error('Could not extract file ID (expected /drive/, /d/, /box/, or /video/)');
+    }
+    const path = u.pathname.toLowerCase();
+    let kind = 'drive';
+    if (path.includes('/box/')) kind = 'box';
+    else if (path.includes('/video/')) kind = 'video';
     return { id: match[1], host: u.hostname, kind };
   } catch (e) {
     throw new Error(`Invalid URL: ${e.message}`);
